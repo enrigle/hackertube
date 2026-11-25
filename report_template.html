@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My YouTube Taste</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    color-scheme: light;
+    --surface: #fcfcfb; --card: #ffffff; --line: #e6e5e0;
+    --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #76756f;
+    --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
+    --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
+    --pos: #e34948; --neg: #2a78d6; --grid: #ecebe7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --surface: #1a1a19; --card: #222220; --line: #33332f;
+      --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #9a9993;
+      --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+      --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
+      --pos: #e66767; --neg: #3987e5; --grid: #2c2c2a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--surface); color: var(--text-primary); font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 40px 0 4px; }
+  .sub { color: var(--text-secondary); margin: 0 0 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 20px 0; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .tile b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; }
+  .tile span { color: var(--text-secondary); font-size: 13px; }
+  ol.findings { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 14px 14px 36px; }
+  ol.findings li { margin: 4px 0; }
+  .chart { position: relative; height: 340px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  .chart.tall { height: 520px; }
+  details { margin-top: 8px; color: var(--text-secondary); }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--text-secondary); font-weight: 600; }
+  td.n { text-align: right; }
+  .wrap { overflow-x: auto; }
+  code { background: var(--line); padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>My YouTube taste</h1>
+  <p class="sub" id="sub"></p>
+  <div class="tiles" id="tiles"></div>
+  <h2>Findings</h2>
+  <ol class="findings" id="findings"></ol>
+
+  <h2>What I watch, month by month</h2>
+  <p class="sub">Share of watches per topic. Top 7 topics; the rest is "other".</p>
+  <div class="chart"><canvas id="drift" aria-label="Topic share per month, stacked area"></canvas></div>
+  <details><summary>Table: topic share overall</summary><div class="wrap"><table id="t-shares"></table></div></details>
+
+  <h2>Channels I watch most</h2>
+  <p class="sub" id="ch-sub"></p>
+  <div class="chart tall"><canvas id="channels" aria-label="Top 20 channels by watches"></canvas></div>
+  <details><summary>Table: top channels</summary><div class="wrap"><table id="t-channels"></table></div></details>
+
+  <h2>Where the feed pulls me</h2>
+  <p class="sub">Watched share minus intent share (searches + saved videos), in percentage points.
+    Red = I watch it more than I look for it. Blue = I look for it more than I get it.
+    Music is left out: YouTube Music plays are not in the Takeout export.</p>
+  <div class="chart tall"><canvas id="gap" aria-label="Pull gap per topic, diverging bar"></canvas></div>
+  <details><summary>Table: watched vs intent</summary><div class="wrap"><table id="t-gap"></table></div></details>
+
+  <h2>Topics that go together</h2>
+  <p class="sub">Topic pairs watched in the same session (no 30-min break) more often than chance. Lift 2 = twice as often.</p>
+  <div class="wrap"><table id="t-lift"></table></div>
+
+  <h2>Channels to try</h2>
+  <p class="sub">From the MyTube pool: channels I never watched, ranked by how well their topics match my viewing.
+    Add the handles to <code>channels.txt</code>.</p>
+  <div class="wrap"><table id="t-suggest"></table></div>
+</main>
+<script>
+const D = /*DATA*/null;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const pct = x => (100 * x).toFixed(0) + "%";
+const pts = x => (x >= 0 ? "+" : "") + (100 * x).toFixed(1);
+const nice = t => t === "other" ? "Other" : t.replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const table = (id, head, rows) => {
+  document.getElementById(id).innerHTML = `<tr>${head.map(h => `<th>${h}</th>`).join("")}</tr>` +
+    rows.map(r => `<tr>${r.map((c, i) => `<td class="${typeof c === "number" || /^[+-]?[\d.]+%?$/.test(c) ? "n" : ""}">${esc(c)}</td>`).join("")}</tr>`).join("");
+};
+
+document.getElementById("sub").textContent =
+  `${D.span[0]} → ${D.span[1]} · labeled by Jev · generated ${D.generated}`;
+
+const nw = Math.round(D.never_watched * 100);
+document.getElementById("tiles").innerHTML = [
+  [D.n_watches.toLocaleString(), "videos watched"],
+  [D.n_channels.toLocaleString(), "channels"],
+  [D.n_searches.toLocaleString(), "searches"],
+  [pct(D.top_share), "of watches from top 20 channels"],
+  [pct(D.one_off_share), "of channels watched only once"],
+  [nw + "%", "of saved videos never watched"],
+].map(([b, s]) => `<div class="tile"><b>${b}</b><span>${s}</span></div>`).join("");
+
+// Findings in plain words, computed from the data.
+const shares = Object.entries(D.shares), drift = Object.entries(D.drift), gap = Object.entries(D.gap);
+const langs = Object.entries(D.languages).sort((a, b) => b[1] - a[1]);
+const f = [
+  `Top topics: ${shares.slice(0, 3).map(([t, s]) => `${nice(t)} (${pct(s)})`).join(", ")}.`,
+  drift.length ? `Rising since ${D.span[0]}: ${nice(drift[0][0])} (${pts(drift[0][1])} pts). Falling: ${nice(drift.at(-1)[0])} (${pts(drift.at(-1)[1])} pts).` : "Not enough months for a trend.",
+  `${pct(D.top_share)} of watches come from 20 channels, yet ${pct(D.one_off_share)} of the ${D.n_channels.toLocaleString()} channels were watched once: a loyal core plus a long tail of one-off clips.`,
+  `The feed pulls me most toward ${nice(gap[0][0])} (${pts(gap[0][1])} pts above what I search or save). I look for ${nice(gap.at(-1)[0])} more than I watch it (${pts(gap.at(-1)[1])} pts).`,
+  `Languages: ${langs.slice(0, 3).map(([l, s]) => `${l.toUpperCase()} ${pct(s)}`).join(", ")}. ${nw}% of my saved videos were never watched.`,
+];
+document.getElementById("findings").innerHTML = f.map(x => `<li>${esc(x)}</li>`).join("");
+
+Chart.defaults.color = css("--text-secondary");
+Chart.defaults.borderColor = css("--grid");
+Chart.defaults.font.family = "system-ui, sans-serif";
+const series = ["--s1", "--s2", "--s3", "--s4", "--s5", "--s6", "--s7", "--s8"].map(css);
+
+// 1. Drift: stacked area, fixed color per topic (not per rank).
+const months = Object.keys(D.monthly), keys = [...D.top_topics, "other"];
+new Chart(document.getElementById("drift"), {
+  type: "line",
+  data: { labels: months, datasets: keys.map((t, i) => ({
+    label: nice(t), data: months.map(m => D.monthly[m][t] * 100),
+    backgroundColor: series[i], borderColor: css("--card"), borderWidth: 2, fill: true, pointRadius: 0, tension: 0.25,
+  })) },
+  options: {
+    maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+    scales: { y: { stacked: true, max: 100, ticks: { callback: v => v + "%" } }, x: { grid: { display: false } } },
+    plugins: { legend: { position: "bottom" }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y.toFixed(1)}%` } } },
+  },
+});
+table("t-shares", ["Topic", "Watched", "Intent (search + saved)"],
+  shares.map(([t, s]) => [nice(t), pct(s), pct(D.intent[t] || 0)]));
+
+// 2. Channels: one series, bars, topic in tooltip.
+document.getElementById("ch-sub").textContent = `Top 20 of ${D.n_channels.toLocaleString()} channels; they hold ${pct(D.top_share)} of all watches.`;
+new Chart(document.getElementById("channels"), {
+  type: "bar",
+  data: { labels: D.channels.map(c => c[0]), datasets: [{ label: "Watches", data: D.channels.map(c => c[1]),
+    backgroundColor: series[0], borderRadius: 4, borderSkipped: "start", barPercentage: 0.8 }] },
+  options: {
+    indexAxis: "y", maintainAspectRatio: false,
+    scales: { x: { grid: { color: css("--grid") } }, y: { grid: { display: false } } },
+    plugins: { legend: { display: false }, tooltip: { callbacks: { afterLabel: c => "Topic: " + nice(D.channels[c.dataIndex][2]) } } },
+  },
+});
+table("t-channels", ["Channel", "Watches", "Main topic"], D.channels.map(([c, n, t]) => [c, n, nice(t)]));
+
+// 3. Pull gap: diverging bar, red = feed pulls, blue = I seek it.
+new Chart(document.getElementById("gap"), {
+  type: "bar",
+  data: { labels: gap.map(([t]) => nice(t)), datasets: [{ label: "Pull gap (pts)", data: gap.map(([, g]) => g * 100),
+    backgroundColor: gap.map(([, g]) => g >= 0 ? css("--pos") : css("--neg")), borderRadius: 4, borderSkipped: "start" }] },
+  options: {
+    indexAxis: "y", maintainAspectRatio: false,
+    scales: { x: { ticks: { callback: v => (v > 0 ? "+" : "") + v } }, y: { grid: { display: false } } },
+    plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `${c.parsed.x >= 0 ? "Feed pulls" : "I seek it"}: ${c.parsed.x.toFixed(1)} pts` } } },
+  },
+});
+table("t-gap", ["Topic", "Watched", "Intent", "Gap (pts)"],
+  gap.map(([t, g]) => [nice(t), pct(D.shares[t] || 0), pct(D.intent[t] || 0), pts(g)]));
+
+// 4. Lift and 5. suggestions: tables.
+table("t-lift", ["Topic", "Goes with", "Lift", "Sessions"], D.lift.map(([a, b, l, n]) => [nice(a), nice(b), l.toFixed(1), n]));
+table("t-suggest", ["Channel", "Handle", "Main topic", "Match"],
+  D.suggestions.map(([c, s, t, h]) => [c, h || "(not found)", nice(t), s.toFixed(2)]));
+</script>
+</body>
+</html>

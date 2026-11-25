@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MyTube</title>
+<style>
+  :root { --bg: #fafaf7; --fg: #1d1d1b; --muted: #6b6b66; --card: #fff; --line: #e4e2db; --accent: #c2410c; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141413; --fg: #ecebe6; --muted: #9a9993; --card: #1f1f1d; --line: #33332f; --accent: #fb923c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 16px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 18px; margin: 0 12px 0 0; }
+  .chip { border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 999px; padding: 4px 12px; cursor: pointer; font: inherit; }
+  .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  #stats { margin-left: auto; color: var(--muted); font-size: 13px; }
+  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; padding: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; position: relative; }
+  .card img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; background: var(--line); }
+  .card .body { padding: 10px 12px 12px; }
+  .card a.title { color: var(--fg); text-decoration: none; font-weight: 600; display: block; }
+  .meta { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .meta a { color: var(--muted); }
+  .hide { position: absolute; top: 6px; right: 6px; border: 0; border-radius: 4px; background: #000a; color: #fff; cursor: pointer; padding: 2px 8px; }
+  .empty { padding: 32px 16px; color: var(--muted); }
+  .why { display: flex; flex-wrap: wrap; gap: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MyTube</h1>
+  <div id="chips"></div>
+  <span id="stats"></span>
+</header>
+<main id="grid"></main>
+<script>
+const SHOWN = 30, DECAY = 0.7, KEY = "mytube", MAX_PER_CHANNEL = 2;
+const TOPICS = { all: "All", geopolitics: "Geopolitics", software_architecture: "Software architecture",
+  fundamentals: "Fundamentals", deep_ml: "Deep ML", other_deep: "Other deep" };
+
+// ponytail: localStorage only; lost if browser data is cleared. Fine for one person on one laptop.
+function load() {
+  try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
+}
+const state = Object.assign({ imp: {}, clicked: {}, hidden: {} }, load());
+const save = () => {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
+  // serve.py saves it to feedback.json for the build. Under plain http.server the POST fails: localStorage still has it.
+  fetch("feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(state) })
+    .catch(() => {});
+};
+const WHY = [["channel", "Less from this channel"], ["topic", "Less of this topic"], ["video", "Just this one"]];
+
+let videos = [], topic = "all", slots = null;
+
+function ranked() {
+  // ponytail: copies channel_factors() in build.py (0.5 per channel hide) so a hide works before the next rebuild.
+  const chHides = {};
+  for (const e of Object.values(state.hidden)) if (e && e.why === "channel") chHides[e.channel] = (chHides[e.channel] || 0) + 1;
+  const list = capChannels(videos
+    .filter(v => !state.clicked[v.id] && !state.hidden[v.id] && (topic === "all" || v.topic === topic))
+    .map(v => ({ ...v, eff: v.score * DECAY ** (state.imp[v.id] || 0) * 0.5 ** (chHides[v.channel] || 0) }))
+    .sort((a, b) => b.eff - a.eff));
+  return topic === "all" ? roundRobin(list) : list.slice(0, SHOWN);
+}
+
+// Input is sorted best first, so each channel keeps its best cards.
+function capChannels(list) {
+  const seen = {};
+  return list.filter(v => (seen[v.channel] = (seen[v.channel] || 0) + 1) <= MAX_PER_CHANNEL);
+}
+
+// Topics take turns up to their slots (from my history), so no topic crowds out the rest.
+function roundRobin(list) {
+  const queues = Object.keys(TOPICS).filter(t => t !== "all")
+    .map(t => ({ q: list.filter(v => v.topic === t), left: slots ? slots[t] ?? 0 : Infinity }));
+  const out = [];
+  while (out.length < SHOWN && queues.some(x => x.q.length && x.left > 0)) {
+    for (const x of queues) if (x.q.length && x.left > 0 && out.length < SHOWN) { out.push(x.q.shift()); x.left--; }
+  }
+  // A topic with too few videos leaves empty places: fill them with the best remaining cards.
+  const rest = queues.flatMap(x => x.q).sort((a, b) => b.eff - a.eff);
+  return out.concat(rest.slice(0, SHOWN - out.length));
+}
+
+function card(v) {
+  const el = document.createElement("article");
+  el.className = "card";
+  const yt = `https://www.youtube.com/watch?v=${v.id}`;
+  el.innerHTML = `
+    <a href="${yt}" target="_blank" rel="noopener"><img loading="lazy" alt=""
+       src="https://i.ytimg.com/vi/${v.id}/hq2.jpg"
+       onerror="this.onerror=null;this.src='https://i.ytimg.com/vi/${v.id}/hqdefault.jpg'"></a>
+    <button class="hide" title="Not interested">✕</button>
+    <div class="body">
+      <a class="title" href="${yt}" target="_blank" rel="noopener"></a>
+      <div class="meta"><span class="ch"></span> · ${TOPICS[v.topic] || v.topic} ·
+        ${v.hn ? `<a href="${v.hn}" target="_blank" rel="noopener">${v.threads} HN threads</a>` : "new from channel"}</div>
+    </div>`;
+  el.querySelector(".title").textContent = v.title;  // textContent: titles are untrusted
+  el.querySelector(".ch").textContent = v.channel;
+  el.querySelectorAll(`a[href="${yt}"]`).forEach(a => a.addEventListener("click", () => {
+    state.clicked[v.id] = { t: Date.now(), channel: v.channel, topic: v.topic }; save(); setTimeout(render, 300);
+  }));
+  el.querySelector(".hide").addEventListener("click", () => askWhy(el, v));
+  return el;
+}
+
+// ✕ asks why, so one bad video does not punish a good channel.
+function askWhy(el, v) {
+  const body = el.querySelector(".body"), old = [...body.childNodes], box = document.createElement("div");
+  box.className = "why";
+  for (const [why, label] of WHY) {
+    const b = document.createElement("button");
+    b.className = "chip"; b.textContent = label;
+    b.addEventListener("click", () => {
+      state.hidden[v.id] = { t: Date.now(), why, channel: v.channel, topic: v.topic }; save(); render();
+    });
+    box.append(b);
+  }
+  const cancel = document.createElement("button");
+  cancel.className = "chip"; cancel.textContent = "Cancel";
+  cancel.addEventListener("click", () => body.replaceChildren(...old));
+  box.append(cancel);
+  body.replaceChildren(box);
+}
+
+function render() {
+  const list = ranked(), grid = document.getElementById("grid");
+  grid.replaceChildren(...list.map(card));
+  if (!list.length) grid.innerHTML = `<p class="empty">Nothing left here. Rebuild with <code>python build.py</code>.</p>`;
+  const seen = Object.keys(state.clicked).length, hidden = Object.keys(state.hidden).length;
+  document.getElementById("stats").textContent = `${videos.length} videos · ${seen} watched · ${hidden} hidden`;
+  return list;
+}
+
+function chips() {
+  const box = document.getElementById("chips");
+  for (const [k, name] of Object.entries(TOPICS)) {
+    if (k !== "all" && !videos.some(v => v.topic === k)) continue;
+    const b = document.createElement("button");
+    b.className = "chip"; b.textContent = name; b.setAttribute("aria-pressed", k === topic);
+    b.addEventListener("click", () => {
+      topic = k; box.querySelectorAll(".chip").forEach(c => c.setAttribute("aria-pressed", c === b)); render();
+    });
+    box.append(b);
+  }
+}
+
+const loadSlots = fetch("slots.json").then(r => r.ok ? r.json() : null).catch(() => null);  // missing: equal turns
+// feedback.json (serve.py) wins over localStorage, so clearing the browser loses nothing.
+const loadFeedback = fetch("feedback").then(r => r.ok ? r.json() : null).catch(() => null);
+Promise.all([fetch("videos.json").then(r => r.json()), loadSlots, loadFeedback]).then(([data, s, fb]) => {
+  videos = data;
+  slots = s;
+  if (fb && Object.keys(fb.hidden || {}).length + Object.keys(fb.clicked || {}).length) Object.assign(state, fb);
+  chips();
+  // Count one impression per page load for each card shown; unclicked cards sink over visits.
+  for (const v of render()) state.imp[v.id] = (state.imp[v.id] || 0) + 1;
+  save();
+}).catch(e => {
+  document.getElementById("grid").innerHTML = `<p class="empty">No videos.json yet. Run <code>python build.py</code>. (${e})</p>`;
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+# Trusted channels: their latest uploads (~15 each) join the pool every build. Jev still filters them.
+# One @handle or channel ID (UC...) per line. '#' starts a comment.
+
+# geopolitics
+@CaspianReport
+@PerunAU
+@cfr                 # Council on Foreign Relations
+@HooverInstitution
+
+# deep ML / university lectures
+@stanfordonline
+@mitocw
+
+# software architecture
+@GOTO-
+@CMUDatabaseGroup
+
+# fundamentals / deep explainers
+@3blue1brown
+@BenEater
+@Asianometry
+
+# from taste report
+@TechnologyConnections
+@StrangeLoopConf
+@NotJustBikes
+@MollyRocket
+@CGPGrey
+@Computerphile
+@ClojureTV
+@CppCon
+@a2deh
+@mediacccde
+@WelchLabs
+@GDCFestivalofGaming
+@MinutePhysics
+@softwareshouldwork
+@TomScottGo

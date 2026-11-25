@@ -1,0 +1,12 @@
+takeout/
+cache/
+report.html
+feedback.json
+feedback.tmp
+archive_browser.html
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+site/videos.json
+site/slots.json
