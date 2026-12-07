@@ -69,9 +69,8 @@ FEED_URL = "https://www.youtube.com/feeds/videos.xml?channel_id="
 CHANNELS = ROOT / "channels.txt"
 FEEDBACK = ROOT / "feedback.json"  # written by serve.py from the page's hides and clicks
 HIDE_REASONS = {"channel", "topic", "video"}
-CHANNEL_HIDE = 0.5  # keep equal to the factor in site/index.html
-CHANNEL_CLICK = 1.3
-CHANNEL_FACTOR_RANGE = (0.1, 2.0)
+CHANNEL_CLICK = 1.3  # channel hides are applied by site/index.html only (0.5 each), never here
+CHANNEL_CLICK_MAX = 2.0
 TOPIC_HIDE = 0.7
 HISTORY_DAYS = 365
 HISTORY_MAX = 2000
@@ -367,11 +366,9 @@ def clean_feedback(obj: Any) -> dict[str, dict[str, Any]]:
 
 
 def channel_factors(fb: dict[str, dict[str, Any]]) -> dict[str, float]:
-    """Channel -> score factor: shrinks per 'less from this channel' hide, grows per click. Clamped."""
-    hides = Counter(e["channel"] for e in fb["hidden"].values() if e["why"] == "channel" and e["channel"])
+    """Channel -> score factor that grows per click, capped. Hides are left to the page, so they count once."""
     clicks = Counter(e["channel"] for e in fb["clicked"].values() if e["channel"])
-    lo, hi = CHANNEL_FACTOR_RANGE
-    return {c: min(hi, max(lo, CHANNEL_HIDE ** hides[c] * CHANNEL_CLICK ** clicks[c])) for c in hides | clicks}
+    return {c: min(CHANNEL_CLICK_MAX, CHANNEL_CLICK**n) for c, n in clicks.items()}
 
 
 def topic_hides(fb: dict[str, dict[str, Any]]) -> dict[str, int]:

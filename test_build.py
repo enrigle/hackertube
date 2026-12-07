@@ -311,13 +311,14 @@ def test_channel_factors_and_topic_hides() -> None:
             "b" * 11: hide("channel"),
             "c" * 11: hide("video", "C"),
             "d" * 11: hide("topic", "D", "deep_ml"),
-        },  # fmt: skip
+        },
         "clicked": {"e" * 11: {"t": 1, "channel": "B", "topic": "x"}},
         "imp": {},
     }
-    assert channel_factors(fb) == {"A": pytest.approx(0.25), "B": pytest.approx(1.3)}
-    many = {"hidden": {str(i).zfill(11): hide("channel") for i in range(9)}, "clicked": {}, "imp": {}}
-    assert channel_factors(many) == {"A": 0.1}  # clamped
+    # Channel hides are applied by site/index.html only; the build counts clicks, so a hide never counts twice.
+    assert channel_factors(fb) == {"B": pytest.approx(1.3)}
+    many = {"hidden": {}, "clicked": {str(i).zfill(11): {"t": 1, "channel": "B"} for i in range(9)}, "imp": {}}
+    assert channel_factors(many) == {"B": 2.0}  # capped
     assert topic_hides(fb) == {"deep_ml": 1}
     assert channel_factors({"hidden": {}, "clicked": {}, "imp": {}}) == {}
 

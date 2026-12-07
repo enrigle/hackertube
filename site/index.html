@@ -56,7 +56,7 @@ const WHY = [["channel", "Less from this channel"], ["topic", "Less of this topi
 let videos = [], topic = "all", slots = null;
 
 function ranked() {
-  // ponytail: copies channel_factors() in build.py (0.5 per channel hide) so a hide works before the next rebuild.
+  // The only place channel hides count (0.5 each): build.py leaves them out, so a hide works now and never twice.
   const chHides = {};
   for (const e of Object.values(state.hidden)) if (e && e.why === "channel") chHides[e.channel] = (chHides[e.channel] || 0) + 1;
   const list = capChannels(videos
